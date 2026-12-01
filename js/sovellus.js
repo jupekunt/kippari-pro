@@ -584,6 +584,18 @@ class Kartta {
     else { const q = this.virt(kx, ky), m = this.koko(), ux = q[0] - m[2] / 2, uy = q[1] - m[3] / 2, lon = lonX(mx(v.lon, v.z) + ux, v.z), lat = latY(my(v.lat, v.z) + uy, v.z); v.z = z1; v.lon = lonX(mx(lon, z1) - ux, z1); v.lat = latY(my(lat, z1) - uy, z1); }
     this.pyyda();
   }
+  // Kahden sormen kierto: dk radiaaneina myötäpäivään. Sormien keskikohta (kx, ky) pysyy paikallaan, ellei venettä seurata.
+  // Päänäkymässä kierto tallennetaan käyttäjän lisäkierroksi (onKierto), jotta kulkusuuntaan kääntyvä kartta ei kumoa sitä.
+  kierra(dk, kx, ky) {
+    const v = this.v, k0 = this.kierto || 0, k1 = k0 + dk;
+    if (kx != null && !v.seuraa) {
+      const a = this.ankkuri(), sx = kx - a[0], sy = ky - a[1];
+      const u = k => [sx * Math.cos(k) + sy * Math.sin(k), sy * Math.cos(k) - sx * Math.sin(k)], p = u(k0), q = u(k1);
+      v.lon = lonX(mx(v.lon, v.z) + p[0] - q[0], v.z); v.lat = rajaa(latY(my(v.lat, v.z) + p[1] - q[1], v.z), -80, 84);
+    }
+    if (this.onKierto) this.onKierto(dk); else this.kierto = k1;
+    this.pyyda(); if (this.onMuutos) this.onMuutos();
+  }
   // Osoittimen kohta piirtoalustan koordinaateissa. Kallistetussa näkymässä näytön kohta projisoidaan takaisin kartan tasolle:
   // alusta on käännetty kulman th verran vaakasuoran akselin ympäri veneen kohdalta (bx, by), katselupiste etäisyydellä P.
   kohta(e) {
@@ -594,9 +606,9 @@ class Kartta {
     return [cv.clientWidth / 2 + sx / m, cv.clientHeight - K.ala - d];
   }
   _kuuntele() {
-    const cv = this.cv, os = new Map(); let veto = false;
+    const cv = this.cv, os = new Map(); let veto = false, kKert = 0, kPaalla = false;      // kKert = kertynyt kiertokulma ennen kuin kierto alkaa (estää vahingossa kääntymisen zoomatessa)
     const kohta = e => this.kohta(e);
-    cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch (x) { } os.set(e.pointerId, kohta(e)); if (os.size === 1) veto = false; });
+    cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch (x) { } os.set(e.pointerId, kohta(e)); if (os.size === 1) veto = false; kKert = 0; kPaalla = false; });
     cv.addEventListener('pointermove', e => {
       const ed = os.get(e.pointerId); if (!ed) return; const nyt = kohta(e);
       if (os.size === 1) {
@@ -607,6 +619,12 @@ class Kartta {
         const d0 = Math.hypot(ed[0] - t[0], ed[1] - t[1]), d1 = Math.hypot(nyt[0] - t[0], nyt[1] - t[1]);
         if (!this.v.seuraa) this.siirra((ed[0] - nyt[0]) / 2, (ed[1] - nyt[1]) / 2);
         if (d0 > 10 && d1 > 10) this.zoomaa(Math.log2(d1 / d0), (nyt[0] + t[0]) / 2, (nyt[1] + t[1]) / 2);
+        if (d0 > 30 && d1 > 30) {
+          let dk = Math.atan2(nyt[1] - t[1], nyt[0] - t[0]) - Math.atan2(ed[1] - t[1], ed[0] - t[0]);
+          dk = ((dk + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+          if (!kPaalla) { kKert += dk; if (Math.abs(kKert) > 12 * RAD) { kPaalla = true; dk = kKert; } else dk = 0; }
+          if (dk) this.kierra(dk, (nyt[0] + t[0]) / 2, (nyt[1] + t[1]) / 2);
+        }
       }
       os.set(e.pointerId, nyt);
     });
@@ -730,7 +748,7 @@ class Kartta {
 }
 const seuraaMerkki = () => { const b = $('#lKarttaK'); if (b) b.classList.toggle('on', lv.seuraa); const k = $('#kKompassi'); if (k) { k.classList.toggle('on', !!T.as.keulaYlos); k.classList.toggle('kolmed', !!T.as.kartta3d); k.firstElementChild.style.transform = 'rotate(' + (kLive && kLive.kierto ? kLive.kierto / RAD : 0) + 'deg)'; } };
 // Kompassinappi: kartta käännetään niin, että veneen kulkusuunta osoittaa ylös. Kulkusuunta tiedetään vasta, kun vene liikkuu.
-const kiertoNyt = () => T.as.keulaYlos && kulku != null ? -kulku * RAD : 0;
+const kiertoNyt = () => (T.as.keulaYlos && kulku != null ? -kulku * RAD : 0) + (lv.kasi || 0);      // lv.kasi = sormilla käännetty lisäkierto
 // 3D-näkymä: pääkartan piirtoalusta suurennetaan ja kallistetaan CSS:n perspektiivillä 45° taaksepäin niin, että vene on ruudun alaosassa ja edessä oleva alue näkyy pitkälle.
 // Mitat lasketaan ruudun koosta: P = katseluetäisyys, by = veneen korkeus ruudulla, ala = alustaa veneen takana, dmax = alustaa veneen edessä.
 // 3D-näkymän vene: takaa ja yläviistosta kuvattu vene, joka sijoitetaan veneen kohtaan näytöllä ja pysyy pystyssä.
@@ -1014,7 +1032,7 @@ function sovitaTekija() {
 }
 function liveKartta() {
   const cv = $('#lKartta'); if (!cv) return;
-  if (!kLive || kLive.cv !== cv) { kLive = new Kartta(cv, lv); kLive.onMuutos = seuraaMerkki; lk = null; }
+  if (!kLive || kLive.cv !== cv) { kLive = new Kartta(cv, lv); kLive.onMuutos = seuraaMerkki; kLive.onKierto = dk => { lv.kasi = ((lv.kasi || 0) + dk) % (2 * Math.PI); if (liike.a) liike.a.k0 += dk; kLive.kierto = (kLive.kierto || 0) + dk; }; lk = null; }
   // Reittipalkin korkeus vaihtelee (kapealla puhelimella teksti rivittyy): korkeus viedään tyyleille (--rk), jotta tilamerkki ja muut palkit asettuvat sen yläpuolelle
   for (const rp of document.querySelectorAll('.kokok > .kreitti')) if (!rp._ro && window.ResizeObserver) { rp._ro = new ResizeObserver(() => { if (rp.isConnected && rp.offsetHeight) rp.parentElement.style.setProperty('--rk', rp.offsetHeight + 'px'); }); rp._ro.observe(rp); }
   // Sama kartan lähdemerkinnälle ruudun alareunassa (--tk): kapealla ruudulla se rivittyy, ja palkit nousevat sen yläpuolelle
@@ -1414,6 +1432,8 @@ const A = {
   },
   lataaAlue() { lataaAlueIkkuna(); },
   async kompassi() {
+    // Sormilla käännetty kartta: ensimmäinen painallus palauttaa vain käännön (pohjoinen tai kulkusuunta ylös), tila ei vaihdu.
+    if (lv.kasi) { lv.kasi = 0; if (kLive) kLive.kierto = kiertoNyt(); ilmoita(T.as.keulaYlos ? 'Kartta osoittaa taas kulkusuuntaan.' : 'Pohjoinen ylhäällä.'); karttaUudelleen(); seuraaMerkki(); return; }
     // kolme tilaa vuorotellen: pohjoinen ylhäällä -> kulkusuunta ylhäällä -> kulkusuunta ylhäällä ja kartta kallistettuna (3D)
     if (!T.as.keulaYlos) { T.as.keulaYlos = true; T.as.kartta3d = false; } else if (!T.as.kartta3d) T.as.kartta3d = true; else { T.as.keulaYlos = false; T.as.kartta3d = false; }
     await talletaT();
