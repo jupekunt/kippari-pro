@@ -654,6 +654,16 @@ class Kartta {
     v.z = rajaa(v.z, 4, ylaZ(K));
     // Tarkempaan tasoon vaihdetaan jo hieman ennen puoliväliä, jotta kuva pysyy terävänä.
     const zi = rajaa(Math.round(v.z + .25), 3, K.maxZ), L = 256 * 2 ** (v.z - zi), ox = mx(v.lon, v.z) - W / 2, oy = my(v.lat, v.z) - H / 2, n = 2 ** zi; let piirretty = 0, tarkkoja = 0;
+    // Alueet, joilta on vain veneilykartta (Inarijärvi): kun näytettävä kartta on jokin muu (kaukaa katsottuna tai keskikohta alueen ulkopuolella),
+    // veneilykartta piirretään pohjalle, jotta alue erottuu ja sinne löytää. Merikartoissa ei ole siellä sisältöä, joten mikään ei peitä sitä.
+    if (K.id !== 'vene' && K.id !== 'maa' && K.id !== 'norja') for (const a of ALUEET) {
+      if (a.kartta !== 'vene') continue;
+      const V = KARTAT.vene, zu = rajaa(zi, 8, V.maxZ), Lu = 256 * 2 ** (v.z - zu), f = q => Math.floor(q / 256);
+      const x0 = Math.max(f(mx(a.b.lo0, zu)), Math.floor(ox / Lu)), x1 = Math.min(f(mx(a.b.lo1, zu)), Math.floor((ox + W) / Lu));
+      const y0 = Math.max(f(my(a.b.la1, zu)), Math.floor(oy / Lu)), y1 = Math.min(f(my(a.b.la0, zu)), Math.floor((oy + H) / Lu));
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) continue;
+      for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) { const im = haeLaatta(V, zu, tx, ty); if (im) c.drawImage(im, tx * Lu - ox, ty * Lu - oy, Lu + .6, Lu + .6); }
+    }
     for (let tx = Math.floor(ox / L); tx <= Math.floor((ox + W) / L); tx++) for (let ty = Math.floor(oy / L); ty <= Math.floor((oy + H) / L); ty++) {
       if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
       const dx = tx * L - ox, dy = ty * L - oy;
