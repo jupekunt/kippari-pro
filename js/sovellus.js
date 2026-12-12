@@ -416,6 +416,12 @@ KARTAT.s57 = { id: 's57', avain: 's57|' + S57_TYYLI + '|png8', nimi: 'Suomen mer
 KARTAT.norja = { id: 'norja', nimi: 'Norjan merikartta rasteri', maxZ: 16, talteen: true, tekija: 'Merikartta © Kartverket, CC BY 4.0. Ei navigointikäyttöön.',
   arvio: { pala: 0.02, osuus: 0.6, k14: 0.012, k15: 0.008, nopeus: [4, 10] },
   url: (z, x, y) => 'https://cache.kartverket.no/v1/wmts/1.0.0/sjokartraster/default/webmercator/' + z + '/' + y + '/' + x + '.png' };
+// Veneilykartta: Traficomin rasteripalvelun taso niille sisävesille, joita ei ole merikarttasarjoissa eikä S-57-aineistossa
+// (mitattu 2026-12-12: Inarijärvi ja Oulujärvi). Kartan oma tarkkuus vastaa tasoa 13: palvelu antaa tasot 14–15 vain suurennettuina,
+// joten niitä ei haeta eikä tallenneta. Karttaa ei valita käsin: se näytetään automaattisesti alueilla, joiden kartta on 'vene' (nayttoKartta).
+KARTAT.vene = { id: 'vene', nimi: 'Suomen veneilykartta rasteri', maxZ: 13, nakyZ: 17, talteen: true, tekija: 'Veneilykartta © Traficom, CC BY 4.0. Ei navigointiin.',
+  arvio: { pala: 0.009, osuus: 0, k14: 0, k15: 0, nopeus: [4, 10] },
+  url: (z, x, y) => 'https://julkinen.traficom.fi/rasteripalvelu/wmts?service=WMTS&request=GetTile&version=1.0.0&layer=Traficom%3AVeneilykartat%20public&style=&tilematrixset=WGS84_Pseudo-Mercator&tilematrix=WGS84_Pseudo-Mercator%3A' + z + '&tilerow=' + y + '&tilecol=' + x + '&format=image%2Fpng' };
 const POHJAT = ['s57', 'meri', 'norja', 'maa'];
 // Oletuspohja vaihtui S-57:ään 2026-11-23: aiemmin tallennettu oletus (vanha merikartta) vaihdetaan kerran, sen jälkeen käyttäjän valinta pysyy.
 function karttaOletus(vanha) { if (vanha && vanha.karttaV >= 2) return; if (T.as.kartta === 'meri') T.as.kartta = 's57'; T.as.karttaV = 2; }
@@ -1094,7 +1100,7 @@ function lataaAlueIkkuna() {
   const K = nayttoKartta(lv), palaMt = K.arvio ? K.arvio.pala : LAATTAKOKO;
   if (!navigator.onLine) { ilmoita('Lataus vaatii verkkoyhteyden.'); return; }
   const b = nakymaRajat(kLive);
-  const tasot = [[11, 'Yleiskuva', 'reittien suunnitteluun'], [13, 'Tarkka', 'väylät ja merimerkit erottuvat'], [15, 'Tarkin', 'satamat ja kapeikot']].map(t => t.concat(laattaLista(b, 8, t[0]).length));
+  const tasot = [[11, 'Yleiskuva', 'reittien suunnitteluun'], [13, 'Tarkka', 'väylät ja merimerkit erottuvat'], [15, 'Tarkin', 'satamat ja kapeikot']].filter(t => t[0] <= K.maxZ).map(t => t.concat(laattaLista(b, 8, t[0]).length));
   const d = $('#dlg'), tila = { peru: false, K };
   d.innerHTML = '<form method="dialog"><h3>Lataa kartta talteen</h3><div class="pieni">Talteen ladataan kartalla nyt näkyvä alue (' + K.nimi + '), ja se näkyy sen jälkeen ilman verkkoa. Loitonna tai siirrä karttaa ensin, jos haluat eri alueen. Koot ovat arvioita.</div>' +
     tasot.map((t, i) => '<label class="cb"><input type="radio" name="taso" value="' + t[0] + '"' + (t[3] > LAATTARAJA ? ' disabled' : '') + '><span><b>' + t[1] + '</b> – ' + t[2] + '<br><span class="pieni">' + (t[3] > LAATTARAJA ? 'liian suuri alue (' + t[3] + ' palaa) – lähennä karttaa' : t[3] + ' palaa, noin ' + Math.max(1, Math.round(t[3] * palaMt)) + ' Mt') + '</span></span></label>').join('') +
@@ -1122,7 +1128,9 @@ const ALUEET = [
   // Sisävedet (2026-11-23). kartta = alueen karttapohja: S-57-aineisto kattaa Saimaan, mutta ei Päijännettä eikä Näsijärveä, joilta on vain vanha merikartta.
   { id: 'saimaa', nimi: 'Saimaa', kuvaus: 'Lappeenrannasta ja Imatralta Mikkeliin, Savonlinnaan, Varkauteen ja Joensuuhun', avain: 'vaylat-saimaa', vaylaMt: 15, kartta: 's57', b: { lo0: 27.0, lo1: 30.0, la0: 61.0, la1: 62.65 } },
   { id: 'paijanne', nimi: 'Päijänne', kuvaus: 'Lahdesta ja Heinolasta Jyväskylään', avain: 'vaylat-paijanne', vaylaMt: 3, kartta: 'meri', b: { lo0: 24.9, lo1: 26.1, la0: 60.95, la1: 62.30 } },
-  { id: 'nasijarvi', nimi: 'Näsijärvi', kuvaus: 'Tampereelta Ruovedelle ja Virroille', avain: 'vaylat-nasijarvi', vaylaMt: 2, kartta: 'meri', b: { lo0: 23.4, lo1: 24.2, la0: 61.45, la1: 62.30 } }
+  { id: 'nasijarvi', nimi: 'Näsijärvi', kuvaus: 'Tampereelta Ruovedelle ja Virroille', avain: 'vaylat-nasijarvi', vaylaMt: 2, kartta: 'meri', b: { lo0: 23.4, lo1: 24.2, la0: 61.45, la1: 62.30 } },
+  // Inarijärvi (2026-12-12): ei S-57:ää eikä merikarttasarjaa, kartta on Traficomin veneilykartta (KARTAT.vene)
+  { id: 'inari', nimi: 'Inarijärvi', kuvaus: 'Inarista ja Ivalosta Nellimiin, Partakkoon ja Paatsjoelle', avain: 'vaylat-inari', vaylaMt: 1, kartta: 'vene', b: { lo0: 26.9, lo1: 29.0, la0: 68.6, la1: 69.35 } }
 ];
 // Norjan rannikko ladattavina alueina (vain kartta: väylätiedot, rajoitusalueet ja syvyyskäyrät ovat Suomen viranomaisilta eivätkä kata Norjaa).
 // Samoista rajoista päätellään, milloin kartan keskikohta on Norjan vesillä.
@@ -1169,8 +1177,11 @@ function nayttoKartta(v) {
   const K = kartta(); if (K.id === 'maa' || K.id === 'norja') return K;
   // Norjan vesillä näytetään Norjan merikartta, koska Suomen kartat eivät ulotu sinne
   if (v.z >= 5.5 && norjassa(v.lat, v.lon, NORJA)) return KARTAT.norja;
-  if (!K.wms) return K;
-  for (const a of ALUEET) if (a.kartta === 'meri' && v.lon >= a.b.lo0 && v.lon < a.b.lo1 && v.lat >= a.b.la0 && v.lat < a.b.la1) return KARTAT.meri;
+  for (const a of ALUEET) if (a.kartta && a.kartta !== 's57' && v.lon >= a.b.lo0 && v.lon < a.b.lo1 && v.lat >= a.b.la0 && v.lat < a.b.la1) {
+    // veneilykartta-alueella (Inarijärvi) ei ole kumpaakaan merikarttaa; kaukaa katsottuna näytetään silti valittu kartta, jotta muu Suomi ei jää tyhjäksi
+    if (a.kartta === 'vene') return v.z >= 7.25 ? KARTAT.vene : K;
+    if (K.wms) return KARTAT[a.kartta];
+  }
   return K;
 }
 const SUOMENLAHTI = ALUEET[0].b;
@@ -1265,14 +1276,16 @@ async function lataaAlueKokoIkkuna(alue) {
   const n13 = laattaLista(alue.b, 13, 13).length, e14 = Math.round(n13 * ar.osuus * 4 / 100) * 100, e15 = Math.round(e14 * 4 * 0.85 / 100) * 100, sata = x => Math.max(10, Math.round(x / 10) * 10);
   const tarkkuudet = [[13, 'Perus', 'väylät, syvyydet ja merimerkit erottuvat', ''],
     [14, 'Tarkka', 'lisäksi tarkempi taso rannikolta, saaristosta ja väyliltä', 'noin ' + e14 + ' palaa lisää, arviolta ' + sata(e14 * ar.k14) + ' Mt' + (ar.nopeus ? ' ja ' + kesto(e14) : '')],
-    [15, 'Tarkin', 'kartan tarkin taso' + (K.paalle ? ' ja satamakartat' : '') + ' rannikolta, saaristosta ja väyliltä', 'noin ' + (e14 + e15) + ' palaa lisää, arviolta ' + sata(e14 * ar.k14 + e15 * ar.k15) + ' Mt ja ' + (ar.nopeus ? kesto(e14 + e15) : e14 + e15 < 22000 ? 'alle tunti' : '1–2 tuntia')]];
+    [15, 'Tarkin', 'kartan tarkin taso' + (K.paalle ? ' ja satamakartat' : '') + ' rannikolta, saaristosta ja väyliltä', 'noin ' + (e14 + e15) + ' palaa lisää, arviolta ' + sata(e14 * ar.k14 + e15 * ar.k15) + ' Mt ja ' + (ar.nopeus ? kesto(e14 + e15) : e14 + e15 < 22000 ? 'alle tunti' : '1–2 tuntia')]].filter(t => t[0] <= K.maxZ);
+  const yksiTaso = tarkkuudet.length < 2;      // veneilykartassa ei ole perustasoa tarkempaa
   let tilaa = '';
   try { const s = await navigator.storage.estimate(); if (s && s.quota) { const vapaa = (s.quota - (s.usage || 0)) / 1048576; tilaa = ' Selain antaa sovellukselle tilaa vielä noin ' + (vapaa > 2000 ? n(vapaa / 1024, 1) + ' Gt' : Math.round(vapaa) + ' Mt') + '.' + (vapaa < mt ? ' <b>Se ei ehkä riitä koko lataukseen.</b>' : ''); } } catch (x) { }
   d.innerHTML = '<form method="dialog"><h3>Lataa kartta ja väylätiedot: ' + alue.nimi + '</h3><div class="pieni">' + K.nimi + ' ' + alue.kuvaus + ' tarkkuudella, jolla väylät, syvyydet ja merimerkit erottuvat. ' + lista.length + ' karttapalaa, arviolta ' + mt + ' Mt ja ' + (ar.nopeus ? kesto(lista.length) : min(15) + '–' + min(40) + ' minuuttia') + '.' + tilaa + '</div>' +
     (alue.kartta === 'meri' ? '<div class="pieni">Tältä alueelta ei ole S-57-karttaa, joten talteen ladataan rasterimerikartta. Sovellus näyttää sen täällä automaattisesti, vaikka karttapohjaksi on valittu S-57.</div>' : '') +
+    (alue.kartta === 'vene' ? '<div class="pieni">Tältä alueelta ei ole merikarttaa, joten talteen ladataan Traficomin veneilykartta. Sovellus näyttää sen täällä automaattisesti valitusta karttapohjasta riippumatta. Kartassa on vain yksi tarkkuus: lähelle zoomattaessa kuva suurenee, mutta ei tarkennu.</div>' : '') +
     (K.wms ? '<div class="pieni">Karttapalvelu piirtää jokaisen S-57-palan pyynnöstä, joten lataus on selvästi hitaampi kuin rasterimerikartalla ja paloja haetaan vain kaksi kerrallaan. Ajat ja koot ovat arvioita pienestä otoksesta. Rasterimerikartan palat säilyvät laitteella erikseen.</div>' : '') +
-    '<h4>Kartan tarkkuus</h4>' + tarkkuudet.map(t => '<label class="cb"><input type="radio" name="tark" value="' + t[0] + '"' + (t[0] === 13 ? ' checked' : '') + '><span><b>' + t[1] + '</b> – ' + t[2] + (t[3] ? '<br><span class="pieni">' + t[3] + '</span>' : '') + '</span></label>').join('') +
-    '<div class="pieni">Perustarkkuudella kartta ei tarkennu ilman verkkoa, kun zoomaat lähelle. Tarkat tasot ladataan vain sieltä, missä kartassa on sisältöä; avomeri jää perustarkkuuteen. Tarkemman tason voi ladata myöhemmin samasta napista – jo ladatut palat ohitetaan.</div>' +
+    (yksiTaso ? '' : '<h4>Kartan tarkkuus</h4>' + tarkkuudet.map(t => '<label class="cb"><input type="radio" name="tark" value="' + t[0] + '"' + (t[0] === 13 ? ' checked' : '') + '><span><b>' + t[1] + '</b> – ' + t[2] + (t[3] ? '<br><span class="pieni">' + t[3] + '</span>' : '') + '</span></label>').join('') +
+    '<div class="pieni">Perustarkkuudella kartta ei tarkennu ilman verkkoa, kun zoomaat lähelle. Tarkat tasot ladataan vain sieltä, missä kartassa on sisältöä; avomeri jää perustarkkuuteen. Tarkemman tason voi ladata myöhemmin samasta napista – jo ladatut palat ohitetaan.</div>') +
     '<div class="pieni">Samalla ladataan alueen väylät, merimerkit ja nopeusrajoitusalueet (noin ' + alue.vaylaMt + ' Mt), jolloin myös reittisuunnittelu, reitin seuranta ja rajoitusvaroitukset toimivat ilman verkkoa.</div>' +
     '<div class="pieni">Käytä Wi-Fiä ja pidä sovellus auki latauksen ajan. Jos lataus keskeytyy, paina samaa nappia uudelleen – jo ladatut palat ohitetaan.</div>' +
     '<h4>Tuo valmiista tiedostosta</h4><div class="pieni">Jos sinulla on tietokoneella tehty karttapaketti (.kpak) alueesta ' + alue.nimi + ', voit tuoda kartan, väylätiedot ja syvyyskäyrät siitä. Tuonti ei tarvitse verkkoa. Siirrä tiedosto ensin tälle laitteelle ja valitse se napista ”Tuo kpak-tiedostosta”.</div>' +
