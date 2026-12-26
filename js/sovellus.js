@@ -645,7 +645,9 @@ class Kartta {
   }
   piirra() {
     const cv = this.cv, v = this.v, K = nayttoKartta(v), [Wr, Hr, W, H] = this.koko(); if (!Wr || !cv.isConnected) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, Math.max(1, Math.sqrt(7e6 / (Wr * Hr)))); cv.width = Wr * dpr; cv.height = Hr * dpr;      // suuri 3D-alusta piirretään karkeammin, ettei muisti lopu
+    // Suuri 3D-alusta piirretään karkeammin, ettei muisti lopu. Lisäksi pisin sivu rajataan 4000 pikseliin: monen Android-puhelimen
+    // näytönohjain ei käsittele yli 4096 pikselin kuvaa, ja pitkällä kapealla näytöllä 3D-alustan korkeus ylitti sen (kartasta näkyi vain osa).
+    const dpr = Math.min(window.devicePixelRatio || 1, Math.max(1, Math.sqrt(7e6 / (Wr * Hr))), 4000 / Math.max(Wr, Hr)); cv.width = Math.floor(Wr * dpr); cv.height = Math.floor(Hr * dpr);
     const c = cv.getContext('2d'); c.scale(dpr, dpr);
     // W ja H ovat tästä eteenpäin piirtoalueen koko: käännetyssä kartassa näyttöä suurempi neliö, muuten näytön koko
     const kierto = this.kierto || 0; kKierto = kierto; cv.dataset.kierto = Math.round(kierto / RAD);
