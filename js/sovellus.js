@@ -122,7 +122,7 @@ async function paivitaGpsTila() {
   t.textContent = 'Tekniset tiedot: suojattu yhteys ' + (window.isSecureContext ? 'kyllä' : 'ei') + ' · selaimen lupatila ' + ({ granted: 'sallittu', denied: 'estetty', prompt: 'kysytään' }[selain] || selain) + ' · avattu Koti-valikosta ' + (koti ? 'kyllä' : 'ei') + ' · laite ' + (ios ? 'iPad tai iPhone' : 'muu') + (gps.viimeVirhe ? ' · viimeisin vastaus: ' + gps.viimeVirhe : '') + ' · ' + laiteTiedot();
 }
 // Version ja näytön tiedot vianselvitystä varten (esim. 3D-kartan piirtovika yksittäisessä puhelimessa): näkyvät Lisää-sivun Sijainti-kortissa.
-const VERSIO = '2026-12-29b';
+const VERSIO = '2026-12-29c';
 let kuvaRaja = null;
 function laiteTiedot() {
   if (kuvaRaja === null) { kuvaRaja = '?'; try { const g = document.createElement('canvas').getContext('webgl'); if (g) kuvaRaja = g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) { } }

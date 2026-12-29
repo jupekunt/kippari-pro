@@ -327,7 +327,7 @@ function mitPiirraPohja(nyt) {
     pitkin[i] = lkm ? s / lkm * hb : 0;      // keskipaine × leveys = kuorma pituutta kohti (suhteellinen)
   }
   mit.ruutu.getContext('2d').putImageData(mit.kuva, 0, 0);
-  const Lp = (W - 32) * 0.76, x0 = (W - Lp) / 2, B = Math.min(54, (W - 32) * 0.16), cy = 18 + B;      // runko 76 % leveydestä: lyhyempi ja leveämpi (käyttäjän toive 2026-12-29)
+  const Lp = (W - 32) * 0.64, x0 = (W - Lp) / 2, B = Math.min(54, (W - 32) * 0.16), cy = 18 + B;      // runko 64 % leveydestä (ensin 100, sitten 76): lyhyempi ja leveämpi (käyttäjän toive 2026-12-29)
   const reuna = () => { c.beginPath(); for (let k = 0; k <= 60; k++) { const x = k / 60; c[k ? 'lineTo' : 'moveTo'](x0 + x * Lp, cy - mitRunko(x) * B); } for (let k = 60; k >= 0; k--) { const x = k / 60; c.lineTo(x0 + x * Lp, cy + mitRunko(x) * B); } c.closePath(); };
   c.save(); reuna(); c.clip(); c.imageSmoothingEnabled = true; c.drawImage(mit.ruutu, x0, cy - B, Lp, 2 * B); c.restore();
   reuna(); c.strokeStyle = 'rgba(200,220,232,.55)'; c.lineWidth = 1.2; c.stroke();
