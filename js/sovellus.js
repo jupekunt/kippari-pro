@@ -122,7 +122,7 @@ async function paivitaGpsTila() {
   t.textContent = 'Tekniset tiedot: suojattu yhteys ' + (window.isSecureContext ? 'kyllä' : 'ei') + ' · selaimen lupatila ' + ({ granted: 'sallittu', denied: 'estetty', prompt: 'kysytään' }[selain] || selain) + ' · avattu Koti-valikosta ' + (koti ? 'kyllä' : 'ei') + ' · laite ' + (ios ? 'iPad tai iPhone' : 'muu') + (gps.viimeVirhe ? ' · viimeisin vastaus: ' + gps.viimeVirhe : '') + ' · ' + laiteTiedot();
 }
 // Version ja näytön tiedot vianselvitystä varten (esim. 3D-kartan piirtovika yksittäisessä puhelimessa): näkyvät Lisää-sivun Sijainti-kortissa.
-const VERSIO = '2026-12-29a';
+const VERSIO = '2026-12-29b';
 let kuvaRaja = null;
 function laiteTiedot() {
   if (kuvaRaja === null) { kuvaRaja = '?'; try { const g = document.createElement('canvas').getContext('webgl'); if (g) kuvaRaja = g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) { } }
@@ -181,6 +181,7 @@ async function tallennaMatka(m) {
   const pts = m.pisteet, a = pts[0], b = pts[pts.length - 1], k = pts[Math.floor(pts.length / 2)];
   const matka = { id: 'm' + m.alku, alku: m.alku, loppu: m.loppu, matka: Math.round(m.matka), liike: Math.round(m.liike), max: m.max, katkot: m.katkot,
     a: a ? [a[1], a[2]] : null, b: b ? [b[1], b[2]] : null, k: k ? [k[1], k[2]] : null, mista: '', minne: '', moottori_h: Math.round(m.liike / 360) / 10, huom: '', saa: null, kall: m.kall ? Math.round(m.kall) : null, iskuMax: m.iskuMax ? Math.round(m.iskuMax * 10) / 10 : null, iskuN: m.iskuN || null };
+  if (m.mit && m.mit.length) matka.mit = m.mit;      // mittariston tiedot 5 s jaksoina (js/mittaristo.js: mitLokiin)
   matka.mista = paikkaNimi(matka.a); matka.minne = paikkaNimi(matka.b);
   await DB.put('matkat', matka); await DB.put('jaljet', pts, matka.id); await DB.del('kv', 'kesken');
   matkat = matkat.filter(x => x.id !== matka.id); matkat.push(matka);
@@ -306,6 +307,7 @@ function nYksi() {
     (m.huom ? '<p>' + e(m.huom).replace(/\n/g, '<br>') + '</p>' : '') + '</div>' +
     (m.a ? karttaHtml('kartta', false) +
       '<div class="kortti"><h2>Nopeus matkan aikana (' + (kmh() ? 'km/h' : 'solmua') + ')</h2><canvas class="kayra" id="kayra"></canvas></div>' : '') +
+    mitLokiHtml(m) +
     '<div class="kortti"><h2>Sää matkan aikana</h2>' + (s ? '<div class="luvut"><div class="luku"><b>' + n(s.tuuli) + '</b><span>tuuli m/s ' + ilmansuunta(s.suunta) + '</span></div><div class="luku"><b>' + n(s.puuska) + '</b><span>puuskat m/s</span></div><div class="luku"><b>' + n(s.aalto) + '</b><span>aalto m</span></div><div class="luku"><b>' + n(s.lampo) + '</b><span>°C</span></div><div class="luku"><b>' + n(s.sade) + '</b><span>sade mm</span></div></div><div class="pieni" style="margin-top:8px">Säämallin arvio matkan keskikohdasta (Open-Meteo), ei mittaus.</div>'
       : '<div class="pieni">' + (jonossa ? 'Sää haetaan, kun verkkoyhteys on käytössä.' : 'Säätä ei ole haettu.') + '</div>') +
     '<div class="napit"><button class="nappi pien" data-a="saaUudelleen">Hae sää uudelleen</button></div></div>' +
@@ -392,6 +394,7 @@ function piirra() {
   mitNakyma(nakyma === 'mittarit');
   lk = null; paivitaLive(); paivitaKall(true);
   if (nakyma === 'yksi' && $('#kartta')) DB.get('jaljet', valittu).then(p => { if (!p || !p.length || !$('#kartta')) return; jalki = p; const uusi = !dv; if (uusi) dv = { lat: 0, lon: 0, z: 10, seuraa: false }; kYksi = new Kartta($('#kartta'), dv); kYksi.pts = p; if (uusi) kYksi.sovita(p); kYksi.piirra(); if ($('#kayra')) piirraKayra($('#kayra'), p); });
+  if (nakyma === 'yksi' && $('#mitLoki')) mitPiirraLoki($('#mitLoki'), matkat.find(x => x.id === valittu));
   if (nakyma === 'lisaa') { paivitaKarttaTila(); paivitaRajTila(); paivitaGpsTila(); paivitaSyvyysTila(); }
 }
 

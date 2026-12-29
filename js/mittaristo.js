@@ -42,6 +42,55 @@ function mitSyota(t, dt, av, trimmi, kallistus) {
       if (isku.g >= 0.5) tal.m.iskuN = (tal.m.iskuN || 0) + 1;
     }
   }
+  if (!mit.demo && tal && tal.tila === 'matka') mitLokiin(t, trimmi, kallistus, isku); else mit.jakso = null;
+}
+// Mittariston tiedot matkan lokiin: 5 sekunnin jaksoista rivi [aika, trimmin keskiarvo, kallistuksen keskiarvo, jakson suurin isku (g), iskujen määrä].
+// Rivit kulkevat tallennettavan matkan mukana (tal.m.mit) ja jäävät matkan tietoihin (matka.mit); enintään 20 000 riviä eli noin 28 tuntia.
+const MIT_JAKSO = 5000;
+function mitLokiin(t, trimmi, kallistus, isku) {
+  const j = mit.jakso || (mit.jakso = { t0: t, ts: 0, hs: 0, kn: 0, g: 0, n: 0 });
+  if (trimmi != null && kallistus != null) { j.ts += trimmi; j.hs += kallistus; j.kn++; }
+  if (isku) { j.n++; if (isku.g > j.g) j.g = isku.g; }
+  if (t - j.t0 < MIT_JAKSO) return;
+  mit.jakso = null;
+  const r = x => Math.round(x * 10) / 10, l = tal.m.mit || (tal.m.mit = []);
+  if (l.length < 20000) l.push([t, j.kn ? r(j.ts / j.kn) : null, j.kn ? r(j.hs / j.kn) : null, Math.round(j.g * 100) / 100, j.n]);
+}
+// Matkan tiedoissa näytettävä kuva lokiin tallennetuista mittariston tiedoista: trimmi ja kallistus käyrinä, iskut pylväinä.
+function mitPiirraLoki(cv, m) {
+  const rivit = m && m.mit; if (!cv || !rivit || !rivit.length) return;
+  const d = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+  const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
+  const x0 = 8, x1 = W - 8, ala = 16, h = (H - ala) / 3, t0 = Math.min(m.alku, rivit[0][0]), t1 = Math.max(m.loppu || 0, rivit[rivit.length - 1][0], t0 + 1), X = t => x0 + (t - t0) / (t1 - t0) * (x1 - x0);
+  c.font = '11px system-ui,sans-serif';
+  [['Trimmi', '°', 1, '#9fd3e6'], ['Kallistus (+ oikealle)', '°', 2, '#5aa9ff'], ['Iskut', 'g', 3, '#ffd83a']].forEach((r, k) => {
+    const yl = k * h + 18, al = (k + 1) * h - 5, arvot = rivit.filter(p => p[r[2]] != null);
+    let lo = 0, hi = 0;
+    if (r[2] === 3) { hi = 1; for (const p of arvot) hi = Math.max(hi, p[3] * 1.1); }
+    else { lo = -3; hi = 3; for (const p of arvot) { lo = Math.min(lo, p[r[2]] - 0.5); hi = Math.max(hi, p[r[2]] + 0.5); } }
+    const Y = v => al - (v - lo) / (hi - lo) * (al - yl);
+    c.strokeStyle = 'rgba(147,164,177,.22)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x0, yl); c.lineTo(x1, yl); c.moveTo(x0, al); c.lineTo(x1, al); c.stroke();
+    if (r[2] === 3) {
+      const lev = Math.max(1.5, Math.min(5, (x1 - x0) / ((t1 - t0) / MIT_JAKSO)));
+      for (const p of arvot) { if (!(p[3] > 0)) continue; c.fillStyle = MIT_VARIT[iskuLuokka(p[3])]; c.fillRect(X(p[0]) - lev / 2, Y(p[3]), lev, al - Y(p[3])); }
+    } else {
+      c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x0, Y(0)); c.lineTo(x1, Y(0)); c.strokeStyle = 'rgba(147,164,177,.45)'; c.stroke(); c.setLineDash([]);
+      c.beginPath(); arvot.forEach((p, i) => c[i && p[0] - arvot[i - 1][0] <= 30000 ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[r[2]])));      // yli 30 s aukko (anturi pois) katkaisee käyrän
+      c.strokeStyle = r[3]; c.lineWidth = 1.6; c.lineJoin = 'round'; c.stroke();
+    }
+    c.fillStyle = r[3]; c.textAlign = 'left'; c.fillText(r[0], x0, yl - 5);
+    c.fillStyle = '#93a4b1'; c.textAlign = 'right'; c.fillText(n(lo, r[2] === 3 ? 0 : 1) + ' … ' + n(hi, 1) + ' ' + r[1], x1, yl - 5);
+  });
+  c.fillStyle = '#93a4b1'; c.textAlign = 'left'; c.fillText(klo(t0), x0, H - 3); c.textAlign = 'right'; c.fillText(klo(t1), x1, H - 3);
+  cv.dataset.riveja = rivit.length;
+}
+// Yhteenveto lokiin tallennetuista riveistä matkan tietoihin.
+function mitLokiHtml(m) {
+  if (!m.mit || !m.mit.length) return '';
+  const tr = m.mit.filter(p => p[1] != null), iskuja = m.mit.reduce((s, p) => s + (p[4] || 0), 0), ka = tr.length ? tr.reduce((s, p) => s + p[1], 0) / tr.length : null;
+  return '<div class="kortti"><h2>Mittaristo matkan aikana</h2><canvas class="mcv" id="mitLoki" style="height:250px"></canvas>' +
+    '<div class="pieni" style="margin-top:8px">' + (ka == null ? '' : 'Trimmi keskimäärin ' + (ka > 0 ? '+' : '') + n(ka, 1) + '°. ') + 'Iskuja yhteensä ' + iskuja + (m.iskuMax ? ', suurin ' + n(m.iskuMax) + ' g' : '') + '. Tiedot 5 sekunnin jaksoina puhelimen antureista.</div></div>';
 }
 // Anturit käyntiin. iPhone ja iPad kysyvät luvan liikeantureihin, ja pyyntö kelpaa vain napautuksesta: molemmat luvat pyydetään heti, ennen ensimmäistäkään odotusta.
 async function mitPaalle(hiljaa) {
@@ -99,7 +148,7 @@ function nMittarit() {
   const l = (id, nimi) => '<div class="luku"><b id="' + id + '">–</b><span>' + nimi + '</span></div>';
   return '<div id="mitSivu">' +
     '<div class="kortti"><h2>Mittaristo <span class="mtila" id="mTila"></span></h2>' +
-    '<canvas id="mitSivuK" class="mcv" style="height:150px"></canvas>' +
+    '<canvas id="mitSivuK" class="mcv" style="height:176px"></canvas>' +
     '<div class="luvut mluvut">' + l('mNop', 'nopeus, ' + NY()) + l('mTrim', 'trimmi, keula ylös +') + l('mKall', '<span id="mKallS">kallistus</span>') + l('mHeave', 'pystyliike, arvio') + '</div></div>' +
     '<div class="kortti"><h2>Iskumittari</h2>' +
     '<div class="misku"><b id="mIsku">–</b><div><span class="mluokka" id="mLuokka"></span><span class="pieni" id="mIskuS">ei iskuja vielä</span></div></div>' +
@@ -110,7 +159,7 @@ function nMittarit() {
     '<div class="kortti"><h2>Viimeiset 12 sekuntia</h2><canvas id="mitKayraK" class="mcv" style="height:236px"></canvas></div>' +
     '<div class="kortti"><div class="napit"><button class="nappi" data-a="mitNolla">Nollaa kulmat (vene suorassa)</button><button class="nappi" data-a="mitNollaaIskut">Nollaa iskut</button>' +
     '<button class="nappi' + (mit.demo ? ' paa' : '') + '" data-a="mitDemo" id="mDemo">' + (mit.demo ? 'Lopeta kokeilu' : 'Kokeile ilman venettä') + '</button></div>' +
-    '<label class="kytkin"><span>Mittaa iskut koko matkan ajan<br><span class="pieni">Myös kun muu välilehti on auki. Matkan suurin isku tallentuu lokiin.</span></span><input type="checkbox" data-c="iskut"' + (T.as.iskut ? ' checked' : '') + '></label>' +
+    '<label class="kytkin"><span>Tallenna mittariston tiedot lokiin koko matkan ajan<br><span class="pieni">Anturit mittaavat myös, kun muu välilehti on auki. Trimmi, kallistus ja iskut tallentuvat matkan tietoihin Loki-välilehdelle.</span></span><input type="checkbox" data-c="iskut"' + (T.as.iskut ? ' checked' : '') + '></label>' +
     '<p class="pieni">Kiinnitä puhelin tukevasti telineeseen tai laske se tasaiselle alustalle: kädessä tai taskussa liike näkyy iskuina. Lukemat kertovat liikkeen puhelimen kohdalla – keulassa iskut ovat kovempia kuin perässä. ' +
     'Iskuksi lasketaan yli 0,3 g:n pystykiihtyvyys; luokat: alle 0,5 g kevyt, alle 1 g kohtalainen, alle 2 g kova.</p></div></div>';
 }
@@ -156,34 +205,83 @@ function mitAlusta(id) {
   return { c, W, H };
 }
 
+// Veneen sivukuva yksikkökoordinaateissa: pituus 1 (perä −0,5 … keula +0,5), y alaspäin, vesiviiva noin y = 0,02. Piirtäjä skaalaa alustan veneen pituudella.
+const mitParras = x => { const t = x + 0.5; return (1 - t) * (1 - t) * -0.078 + 2 * t * (1 - t) * -0.082 + t * t * -0.128; };      // partaan korkeus kohdassa x
+function mitVeneKuva(c) {
+  let g; const monikulmio = p => { c.beginPath(); p.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](q[0], q[1])); c.closePath(); };
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // perämoottori: jalka ja evä, kavitaatiolevy, koppa ja korostusraita
+  c.fillStyle = '#1b262e'; monikulmio([[-0.538, -0.05], [-0.512, -0.05], [-0.515, 0.082], [-0.546, 0.102], [-0.55, 0.084]]); c.fill();
+  c.fillRect(-0.578, 0.046, 0.078, 0.008);
+  g = c.createLinearGradient(0, -0.16, 0, -0.04); g.addColorStop(0, '#465763'); g.addColorStop(1, '#141c22'); c.fillStyle = g;
+  c.beginPath(); c.moveTo(-0.592, -0.075); c.quadraticCurveTo(-0.602, -0.155, -0.55, -0.158); c.lineTo(-0.518, -0.15); c.quadraticCurveTo(-0.5, -0.1, -0.508, -0.045); c.lineTo(-0.578, -0.045); c.closePath(); c.fill();
+  c.fillStyle = '#2bb3c9'; c.fillRect(-0.588, -0.102, 0.078, 0.007);
+  // runko: vaalea kylki, tumma pohja palteen alla, kylkiraita, roiskelista ja valkoinen partaan lista
+  const runko = () => { c.beginPath(); c.moveTo(-0.5, -0.078); c.quadraticCurveTo(0.05, -0.082, 0.5, -0.128); c.quadraticCurveTo(0.475, -0.02, 0.3, 0.036); c.lineTo(-0.488, 0.052); c.closePath(); };
+  const palle = () => { c.moveTo(-0.5, 0.016); c.quadraticCurveTo(0.1, 0.01, 0.462, -0.042); };
+  g = c.createLinearGradient(0, -0.12, 0, 0.05); g.addColorStop(0, '#c9ecf4'); g.addColorStop(0.5, '#86cadb'); g.addColorStop(1, '#559fb5'); runko(); c.fillStyle = g; c.fill();
+  c.save(); runko(); c.clip();
+  c.beginPath(); palle(); c.lineTo(0.5, 0.1); c.lineTo(-0.5, 0.1); c.closePath(); c.fillStyle = '#1c465d'; c.fill();
+  c.beginPath(); c.moveTo(-0.5, -0.034); c.quadraticCurveTo(0.1, -0.04, 0.48, -0.084); c.strokeStyle = '#0f2a43'; c.lineWidth = 0.013; c.stroke();
+  c.restore();
+  c.beginPath(); palle(); c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 0.006; c.stroke();
+  c.beginPath(); c.moveTo(-0.5, -0.078); c.quadraticCurveTo(0.05, -0.082, 0.5, -0.128); c.strokeStyle = '#f7fafb'; c.lineWidth = 0.015; c.stroke();
+  // kaiteet keulassa ja perässä
+  c.strokeStyle = '#c3d2db'; c.lineWidth = 0.006; c.beginPath();
+  c.moveTo(0.2, mitParras(0.2) - 0.012); c.quadraticCurveTo(0.26, mitParras(0.3) - 0.05, 0.34, mitParras(0.34) - 0.045); c.lineTo(0.478, mitParras(0.478) - 0.04); c.lineTo(0.492, mitParras(0.492) - 0.006);
+  for (const x of [0.27, 0.34, 0.41]) { c.moveTo(x, mitParras(x) - 0.044); c.lineTo(x, mitParras(x) - 0.006); }
+  c.moveTo(-0.488, mitParras(-0.488) - 0.006); c.lineTo(-0.488, mitParras(-0.488) - 0.042); c.lineTo(-0.3, mitParras(-0.3) - 0.042); c.lineTo(-0.3, mitParras(-0.3) - 0.006); c.moveTo(-0.394, mitParras(-0.394) - 0.042); c.lineTo(-0.394, mitParras(-0.394) - 0.006);
+  c.stroke();
+  // hytti, ikkunat ja katto
+  g = c.createLinearGradient(0, -0.23, 0, -0.08); g.addColorStop(0, '#fafcfd'); g.addColorStop(1, '#cfdbe2'); c.fillStyle = g;
+  monikulmio([[-0.135, mitParras(-0.135) + 0.002], [-0.118, -0.226], [0.07, -0.226], [0.205, mitParras(0.205) + 0.002]]); c.fill();
+  g = c.createLinearGradient(-0.1, -0.2, 0.12, -0.11); g.addColorStop(0, '#182c3b'); g.addColorStop(0.55, '#2f556d'); g.addColorStop(1, '#5d93ad'); c.fillStyle = g;
+  monikulmio([[-0.094, -0.114], [-0.086, -0.202], [-0.014, -0.202], [-0.014, -0.114]]); c.fill();
+  monikulmio([[0.002, -0.114], [0.002, -0.202], [0.062, -0.202], [0.15, -0.114]]); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 0.005; c.beginPath(); c.moveTo(-0.07, -0.125); c.lineTo(-0.045, -0.19); c.moveTo(0.03, -0.125); c.lineTo(0.055, -0.19); c.stroke();
+  c.strokeStyle = '#aebdc7'; c.lineWidth = 0.006; c.beginPath(); c.moveTo(-0.178, -0.228); c.lineTo(-0.16, mitParras(-0.16) - 0.004); c.stroke();      // katon takatuki
+  c.fillStyle = 'rgba(15,42,67,.35)'; c.fillRect(-0.19, -0.228, 0.3, 0.006);
+  c.fillStyle = '#fafcfd'; c.beginPath(); c.moveTo(-0.196, -0.232); c.quadraticCurveTo(-0.196, -0.25, -0.18, -0.25); c.lineTo(0.085, -0.25); c.quadraticCurveTo(0.118, -0.248, 0.122, -0.232); c.closePath(); c.fill();
+  // katolla tutka, antenni ja kulkuvalo
+  c.fillStyle = '#e3ebef'; c.beginPath(); c.ellipse(-0.03, -0.256, 0.034, 0.011, 0, 0, 2 * Math.PI); c.fill(); c.fillRect(-0.036, -0.252, 0.012, 0.004);
+  c.strokeStyle = '#c3d2db'; c.lineWidth = 0.004; c.beginPath(); c.moveTo(-0.14, -0.25); c.lineTo(-0.195, -0.35); c.moveTo(0.05, -0.25); c.lineTo(0.05, -0.276); c.stroke();
+  c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(0.05, -0.28, 0.006, 0, 2 * Math.PI); c.fill();
+}
+// Vanavesi perässä ja keulaviuhka kohdassa, jossa pohja kohtaa veden (xs = 0 perä … 1 keula). Voimakkuus kasvaa nopeuden mukana.
+function mitVanaKuva(c, kn, xs, vaihe) {
+  const v = Math.max(0, Math.min(1, (kn - 3) / 22)); if (!v) return;
+  c.fillStyle = '#fff';
+  for (let k = 0; k < 7; k++) { c.globalAlpha = v * (0.5 - k * 0.065); c.beginPath(); c.ellipse(-0.57 - k * 0.07, 0.05 - 0.006 * Math.sin(vaihe / 9 + k * 1.7) + k * 0.006, 0.06, 0.012 - k * 0.001, 0, 0, 2 * Math.PI); c.fill(); }
+  const x = xs - 0.5; c.globalAlpha = 0.55 * v;
+  c.beginPath(); c.moveTo(x + 0.05, 0.03); c.quadraticCurveTo(x - 0.03, -0.02 - 0.03 * v, x - 0.16, 0.0 - 0.02 * v + 0.006 * Math.sin(vaihe / 6)); c.quadraticCurveTo(x - 0.1, 0.025, x - 0.24, 0.045); c.lineTo(x + 0.02, 0.05); c.closePath(); c.fill();
+  c.globalAlpha = 1;
+}
+
 // ---------- sivukuva: vene aallokossa, trimmi ja pystyliike mittauksesta, isku nuolena ja roiskeena ----------
 function mitPiirraSivu(nyt) {
   const a = mitAlusta('#mitSivuK'); if (!a) return; const { c, W, H } = a;
   const tuore = mitTuore(), kn = mitKn() || 0, trim = tuore && mit.trim != null ? rajaa(mit.trim, -15, 25) : 0, heave = tuore ? rajaa(mit.heave, -0.6, 0.6) : 0;
   const dt = mit.piirtoT ? Math.min(0.1, (nyt - mit.piirtoT) / 1000) : 0; mit.piirtoT = nyt; mit.vaihe += dt * (14 + kn * 7);
-  const y0 = H * 0.66, L = Math.min(W * 0.46, 200), amp = 3 + Math.min(5, Math.abs(heave) * 20);
+  const y0 = H * 0.7, L = Math.min(W * 0.56, 250), Lx = L * 0.84,      // Lx = veneen pituus kuvassa: 16 % lyhyempi kuin piirustuksen mittasuhde (käyttäjän toive 2026-12-29)
+     amp = 3 + Math.min(5, Math.abs(heave) * 20);
   const aalto = x => y0 + amp * Math.sin((x + mit.vaihe) / 38) + amp * 0.45 * Math.sin((x + mit.vaihe * 1.4) / 17 + 1);
   const meri = (vari, siirto) => { c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= W + 6; x += 6) c.lineTo(x, aalto(x + siirto) + (siirto ? -4 : 0)); c.lineTo(W, H); c.closePath(); c.fillStyle = vari; c.fill(); };
-  const tv = c.createLinearGradient(0, 0, 0, H); tv.addColorStop(0, '#0d1d2b'); tv.addColorStop(1, '#16384f'); c.fillStyle = tv; c.fillRect(0, 0, W, H);
+  const tv = c.createLinearGradient(0, 0, 0, H); tv.addColorStop(0, '#0a1622'); tv.addColorStop(0.62, '#1b4460'); tv.addColorStop(1, '#16384f'); c.fillStyle = tv; c.fillRect(0, 0, W, H);
   meri('#124a6b', 90);
   // veneen koordinaatisto: x perästä (−L/2) keulaan (+L/2), y alaspäin; keula nousee trimmin verran, vene liikkuu pystyliikkeen mukana
-  const vene = () => { c.translate(W * 0.46, y0 - 0.012 * L - heave * L / 7); c.translate(-0.25 * L, 0.04 * L); c.rotate(-trim * RAD); c.translate(0.25 * L, -0.04 * L); };
+  const vene = () => { c.translate(W * 0.5, y0 - 0.012 * L - heave * L / 7); c.translate(-0.25 * L, 0.04 * L); c.rotate(-trim * RAD); c.translate(0.25 * L, -0.04 * L); };
   c.save(); vene();
-  c.fillStyle = '#22303a'; c.fillRect(-0.565 * L, -0.115 * L, 0.065 * L, 0.1 * L); c.fillRect(-0.548 * L, -0.02 * L, 0.026 * L, 0.1 * L);      // perämoottori
-  c.beginPath(); c.moveTo(-0.5 * L, -0.06 * L); c.lineTo(0.5 * L, -0.1 * L); c.quadraticCurveTo(0.44 * L, 0, 0.26 * L, 0.04 * L); c.lineTo(-0.5 * L, 0.05 * L); c.closePath(); c.fillStyle = '#e9f0f3'; c.fill();
-  c.beginPath(); c.moveTo(-0.5 * L, -0.008 * L); c.lineTo(0.465 * L, -0.048 * L); c.quadraticCurveTo(0.42 * L, 0.008 * L, 0.26 * L, 0.04 * L); c.lineTo(-0.5 * L, 0.05 * L); c.closePath(); c.fillStyle = '#7cc3d4'; c.fill();
-  c.beginPath(); c.moveTo(-0.11 * L, -0.066 * L); c.lineTo(-0.08 * L, -0.19 * L); c.lineTo(0.09 * L, -0.19 * L); c.lineTo(0.2 * L, -0.087 * L); c.closePath(); c.fillStyle = '#cfdce3'; c.fill();      // hytti
-  c.beginPath(); c.moveTo(-0.075 * L, -0.085 * L); c.lineTo(-0.058 * L, -0.172 * L); c.lineTo(0.078 * L, -0.172 * L); c.lineTo(0.165 * L, -0.09 * L); c.closePath(); c.fillStyle = '#2c4658'; c.fill();      // ikkunat
-  c.fillStyle = '#e9f0f3'; c.fillRect(-0.16 * L, -0.207 * L, 0.29 * L, 0.02 * L);
+  c.scale(Lx, L); mitVeneKuva(c);
   c.restore();
   // etualan vesi: pohja jää veden alle
   meri('rgba(24,94,134,.78)', 0);
   c.beginPath(); for (let x = 0; x <= W + 6; x += 6) c[x ? 'lineTo' : 'moveTo'](x, aalto(x)); c.strokeStyle = 'rgba(190,225,240,.55)'; c.lineWidth = 1.2; c.stroke();
+  c.save(); vene(); c.scale(Lx, L); mitVanaKuva(c, kn, iskuKohta(kn, trim), mit.vaihe); c.restore();
   // iskut: keltainen nuoli pohjaan, lukema ja roiske
   c.save(); vene();
   for (const q of mit.pulssit) {
     const ika = (nyt - q.t) / 1000; if (ika < 0 || ika > 0.9) continue;
-    const bx = (q.x - 0.5) * L, by = 0.046 * L, al = 1 - ika / 0.9, pit = 14 + 30 * q.i;
+    const bx = (q.x - 0.5) * Lx, by = 0.046 * L, al = 1 - ika / 0.9, pit = 14 + 30 * q.i;
     c.globalAlpha = al; c.strokeStyle = '#fff'; c.lineWidth = 1.4; c.lineCap = 'round'; c.beginPath();
     for (let k = 0; k < 12; k++) {
       const r = Math.abs(Math.sin(q.siemen + k * 12.9898)), kulma = Math.PI * (0.08 + 0.84 * k / 11), d0 = 4 + ika * 46 * (0.5 + r) * (0.6 + q.i), d1 = d0 + 4 + 9 * r * q.i;
