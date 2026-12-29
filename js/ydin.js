@@ -344,6 +344,54 @@ function kallistus(u, u0, kulma) {
   return { kallistus: Math.atan2(-piste(u, Lh), piste(u, U)) / RAD, trimmi: Math.atan2(piste(u, F), piste(u, U)) / RAD };
 }
 
+// ---------- mittaristo ja iskumittari (puhelimen kiihtyvyysanturi) ----------
+// a = anturin lukema painovoiman kanssa (m/s²), g = saman lukeman hidas keskiarvo eli painovoiman suunta puhelimessa.
+// Palauttaa pystykiihtyvyyden g-yksikköinä: + = ylöspäin (pohja iskeytyy aaltoon), − = alaspäin (vene putoaa).
+// Etumerkki ei riipu siitä, kumminpäin laite ilmoittaa painovoiman (Android ja iPhone ilmoittavat sen eri päin).
+function pystyKiihtyvyys(a, g) { const l = Math.hypot(g[0], g[1], g[2]); if (l < 1) return 0; return ((a[0] * g[0] + a[1] * g[1] + a[2] * g[2]) / l - l) / 9.80665; }
+// Iskun sanallinen luokka. Rajat (0,5 / 1 / 2 g) ovat tämän sovelluksen omia, eivät mistään standardista.
+function iskuLuokka(g) { return g < 0.5 ? 'kevyt' : g < 1 ? 'kohtalainen' : g < 2 ? 'kova' : 'erittäin kova'; }
+// Tunnistaa runkoiskut pystykiihtyvyydestä: isku alkaa, kun kiihtyvyys ylittää kynnyksen, ja päättyy, kun se laskee alle puoleen kynnyksestä
+// (tai kestää yli "pisin" ms). Iskun arvo on jakson suurin lukema. Uusi isku voi alkaa aikaisintaan "tauko" ms edellisen huipun jälkeen.
+class Iskumittari {
+  constructor(as) { this.as = Object.assign({ kynnys: 0.3, tauko: 200, pisin: 400 }, as); this.nollaa(); }
+  nollaa() { this.n = 0; this.kovia = 0; this.max = 0; this.ajat = []; this.kaynnissa = null; this.viime = null; }
+  // t = aika (ms), g = pystykiihtyvyys. Palauttaa valmiin iskun { t, g } tai null.
+  syota(t, g) {
+    const k = this.kaynnissa, as = this.as;
+    if (!k) { if (g >= as.kynnys && (!this.viime || t - this.viime.t >= as.tauko)) this.kaynnissa = { t0: t, t, g }; return null; }
+    if (g > k.g) { k.g = g; k.t = t; }
+    if (g > as.kynnys / 2 && t - k.t0 < as.pisin) return null;
+    this.kaynnissa = null; const isku = { t: k.t, g: k.g }; this.viime = isku;
+    this.n++; if (k.g >= 0.5) this.kovia++; if (k.g > this.max) this.max = k.g;
+    this.ajat.push(k.t); this.minuutissa(t);
+    return isku;
+  }
+  minuutissa(t) { while (this.ajat.length && t - this.ajat[0] > 60000) this.ajat.shift(); return this.ajat.length; }
+}
+// Pystyliike (m) pystykiihtyvyydestä kahdella vuotavalla integroinnilla. Arvio: hidas liike (pitkä maininki) vaimenee ja anturin virhe kertautuu.
+class Pystyliike {
+  constructor() { this.v = 0; this.z = 0; }
+  syota(dt, g) { const k = Math.exp(-dt / 1.5); this.v = (this.v + g * 9.80665 * dt) * k; this.z = (this.z + this.v * dt) * k; return this.z; }
+}
+// Kohta, johon aalto osuu pohjassa: 0 = perä, 1 = keula. Oletus: hitaassa ajossa isku tulee keulaan, liukunopeudessa märkä pohja lyhenee
+// ja isku siirtyy taaksepäin, ja keulan nousu (trimmi) siirtää sitä lisää. Karkea malli, ei mittaus.
+function iskuKohta(kn, trimmi) {
+  const v = kn == null || isNaN(kn) ? 15 : kn;
+  return Math.max(0.3, Math.min(0.85, 0.82 - 0.37 * Math.max(0, Math.min(1, (v - 5) / 25)) - 0.01 * (trimmi || 0)));
+}
+// Simuloitu pohjan painekuva. x = 0 perä … 1 keula, y = −1 … 1 (0 = köli, +1 = oikea palle, −1 = vasen). pulssit = [{ x: iskukohta kölillä, i: voimakkuus 0…1 }],
+// kall = kallistus asteina (+ oikealle: oikea puoli kantaa enemmän). Paine on suurin viistossa roiskerajassa (kölillä edempänä kuin palteilla)
+// ja laskee perää kohti. Palauttaa suhteellisen arvon 0…1. Yksinkertaistettu malli: ei mittaus eikä virtauslaskentaa.
+function pohjaPaine(x, y, pulssit, kall) {
+  const ay = Math.abs(y), puoli = 1 + Math.max(-0.6, Math.min(0.6, (kall || 0) / 15)) * y; let p = 0;
+  for (const q of pulssit) {
+    const d = x - (q.x - 0.22 * ay);
+    p += q.i * (d > 0 ? Math.exp(-d * d / 0.0012) : 0.7 * Math.exp(-d * d / 0.0036) + 0.3 * Math.exp(d / 0.25));
+  }
+  return Math.max(0, Math.min(1, p * puoli));
+}
+
 // ---------- satamat OpenStreetMapista ----------
 // Muuntaa Overpass-haun kohteet tiiviiksi listaksi: {n: nimi, la, lo, l: 'satama' | 'polttoaine' | 'luiska' | 'palvelu', t: {palvelutiedot}}.
 const SATAMA_TAGIT = ['fee', 'capacity', 'maxdraught', 'maxdraft', 'depth', 'power_supply', 'drinking_water', 'sanitary_dump_station', 'shower', 'toilets', 'sauna', 'internet_access', 'fuel:diesel', 'fuel:octane_95', 'fuel:octane_98', 'opening_hours', 'operator', 'phone', 'contact:phone', 'website', 'contact:website', 'description', 'access', 'surface', 'addr:city', 'seamark:small_craft_facility:category'];
@@ -454,4 +502,4 @@ function kalaLue(teksti) {
   return tulos;
 }
 
-if (typeof module !== 'undefined') module.exports = { kalaViesti, kalaLue, farledMuunna, norjassa,tutkaLoppu, tutkaRajaus,yhdistaVaylat, suuntima, kulmaEro, reittiMitat, reittiKohta, yksinkertaista, rajoituksetMuunna, pisteAlueessa, rajoitusKohdassa, satamatMuunna, ylosVektori, kallistus, MERKKILAJIT, rakennaVerkko, lahinVayla, reitita, merkitReitilla, MPK, SOLMU, etaisyys, Tallennin, lahinPaikka, kulutus, huoltoTila, ilmansuunta, saaYhteenveto, gpx };
+if (typeof module !== 'undefined') module.exports = { kalaViesti, kalaLue, farledMuunna, norjassa,tutkaLoppu, tutkaRajaus,yhdistaVaylat, suuntima, kulmaEro, reittiMitat, reittiKohta, yksinkertaista, rajoituksetMuunna, pisteAlueessa, rajoitusKohdassa, satamatMuunna, ylosVektori, kallistus, pystyKiihtyvyys, iskuLuokka, Iskumittari, Pystyliike, iskuKohta, pohjaPaine, MERKKILAJIT, rakennaVerkko, lahinVayla, reitita, merkitReitilla, MPK, SOLMU, etaisyys, Tallennin, lahinPaikka, kulutus, huoltoTila, ilmansuunta, saaYhteenveto, gpx };

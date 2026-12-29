@@ -24,7 +24,7 @@ const KULULAJIT = ['Satama ja laituri', 'Huolto ja varaosat', 'Varusteet', 'Vaku
 function uusiTila() {
   return { vene: { nimi: '', tunnit0: 0, mpk0: 0, syvays: null, nopeus: 10 }, koti: null, reitit: [], paikat: [], kalapaikat: [], tankkaukset: [], kulut: [],
     huollot: HUOLLOT.map((h, i) => ({ id: 'h' + i, nimi: h[0], valiH: h[1], valiKk: h[2], tehtyPvm: null, tehtyH: null })),
-    as: { auto: true, pysMin: 15, seuranta: false, kartta: 's57', karttaV: 2, keulaYlos: false, kartta3d: false, s57Nimet: true, yksikko: 'kn', kallistus: false, kallNolla: null, rajoitus: true, reittiSeuranta: true, reittiSivu: 200, suuntaviiva: true, syvyys: false, kalapaikat: true, tuuli: false, tutka: false, ais: false, satamat: false, luiskat: false, saunat: true }, saajono: [], kopio: null };
+    as: { auto: true, pysMin: 15, seuranta: false, kartta: 's57', karttaV: 2, keulaYlos: false, kartta3d: false, s57Nimet: true, yksikko: 'kn', kallistus: false, kallNolla: null, iskut: false, rajoitus: true, reittiSeuranta: true, reittiSivu: 200, suuntaviiva: true, syvyys: false, kalapaikat: true, tuuli: false, tutka: false, ais: false, satamat: false, luiskat: false, saunat: true }, saajono: [], kopio: null };
 }
 
 // ---------- tallennus ----------
@@ -122,7 +122,7 @@ async function paivitaGpsTila() {
   t.textContent = 'Tekniset tiedot: suojattu yhteys ' + (window.isSecureContext ? 'kyllä' : 'ei') + ' · selaimen lupatila ' + ({ granted: 'sallittu', denied: 'estetty', prompt: 'kysytään' }[selain] || selain) + ' · avattu Koti-valikosta ' + (koti ? 'kyllä' : 'ei') + ' · laite ' + (ios ? 'iPad tai iPhone' : 'muu') + (gps.viimeVirhe ? ' · viimeisin vastaus: ' + gps.viimeVirhe : '') + ' · ' + laiteTiedot();
 }
 // Version ja näytön tiedot vianselvitystä varten (esim. 3D-kartan piirtovika yksittäisessä puhelimessa): näkyvät Lisää-sivun Sijainti-kortissa.
-const VERSIO = '2026-12-26c';
+const VERSIO = '2026-12-29a';
 let kuvaRaja = null;
 function laiteTiedot() {
   if (kuvaRaja === null) { kuvaRaja = '?'; try { const g = document.createElement('canvas').getContext('webgl'); if (g) kuvaRaja = g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) { } }
@@ -180,7 +180,7 @@ const paikkaNimi = p => { if (!p) return ''; const x = lahinPaikka(T.paikat, p[0
 async function tallennaMatka(m) {
   const pts = m.pisteet, a = pts[0], b = pts[pts.length - 1], k = pts[Math.floor(pts.length / 2)];
   const matka = { id: 'm' + m.alku, alku: m.alku, loppu: m.loppu, matka: Math.round(m.matka), liike: Math.round(m.liike), max: m.max, katkot: m.katkot,
-    a: a ? [a[1], a[2]] : null, b: b ? [b[1], b[2]] : null, k: k ? [k[1], k[2]] : null, mista: '', minne: '', moottori_h: Math.round(m.liike / 360) / 10, huom: '', saa: null, kall: m.kall ? Math.round(m.kall) : null };
+    a: a ? [a[1], a[2]] : null, b: b ? [b[1], b[2]] : null, k: k ? [k[1], k[2]] : null, mista: '', minne: '', moottori_h: Math.round(m.liike / 360) / 10, huom: '', saa: null, kall: m.kall ? Math.round(m.kall) : null, iskuMax: m.iskuMax ? Math.round(m.iskuMax * 10) / 10 : null, iskuN: m.iskuN || null };
   matka.mista = paikkaNimi(matka.a); matka.minne = paikkaNimi(matka.b);
   await DB.put('matkat', matka); await DB.put('jaljet', pts, matka.id); await DB.del('kv', 'kesken');
   matkat = matkat.filter(x => x.id !== matka.id); matkat.push(matka);
@@ -301,7 +301,7 @@ function nYksi() {
   const s = m.saa, jonossa = T.saajono.includes(m.id);
   return '<div class="otsrivi"><button class="nappi pien" data-a="takaisin">‹ Matkat</button><span class="pieni">' + pvm(m.alku) + '</span></div>' +
     '<div class="kortti"><h2>' + e(paatepiste(m.mista, m.a)) + ' → ' + e(paatepiste(m.minne, m.b)) + '</h2>' +
-    '<div class="luvut"><div class="luku"><b>' + n(m.matka / MPK) + '</b><span>mpk</span></div><div class="luku"><b>' + kesto((m.loppu - m.alku) / 1000) + '</b><span>klo ' + klo(m.alku) + '–' + klo(m.loppu) + '</span></div><div class="luku"><b>' + (m.liike ? n(nopeus(m.matka / m.liike)) : '–') + '</b><span>keskinopeus, ' + NY() + '</span></div><div class="luku"><b>' + (m.max ? n(nopeus(m.max)) : '–') + '</b><span>huippu, ' + NY() + '</span></div><div class="luku"><b>' + n(m.moottori_h) + '</b><span>moottori-h</span></div>' + (m.kall ? '<div class="luku"><b>' + m.kall + '°</b><span>suurin kallistus</span></div>' : '') + '</div>' +
+    '<div class="luvut"><div class="luku"><b>' + n(m.matka / MPK) + '</b><span>mpk</span></div><div class="luku"><b>' + kesto((m.loppu - m.alku) / 1000) + '</b><span>klo ' + klo(m.alku) + '–' + klo(m.loppu) + '</span></div><div class="luku"><b>' + (m.liike ? n(nopeus(m.matka / m.liike)) : '–') + '</b><span>keskinopeus, ' + NY() + '</span></div><div class="luku"><b>' + (m.max ? n(nopeus(m.max)) : '–') + '</b><span>huippu, ' + NY() + '</span></div><div class="luku"><b>' + n(m.moottori_h) + '</b><span>moottori-h</span></div>' + (m.kall ? '<div class="luku"><b>' + m.kall + '°</b><span>suurin kallistus</span></div>' : '') + (m.iskuMax ? '<div class="luku"><b>' + n(m.iskuMax) + ' g</b><span>suurin isku' + (m.iskuN ? ', yli 0,5 g: ' + m.iskuN + ' kpl' : '') + '</span></div>' : '') + '</div>' +
     (m.katkot ? '<p class="pieni">GPS-seurannassa oli ' + m.katkot + ' katkoa, joten matka voi olla todellista lyhyempi.</p>' : '') +
     (m.huom ? '<p>' + e(m.huom).replace(/\n/g, '<br>') + '</p>' : '') + '</div>' +
     (m.a ? karttaHtml('kartta', false) +
@@ -383,12 +383,13 @@ function merkit() {
   $('#verkko').textContent = navigator.onLine ? '' : 'ei verkkoa';
 }
 function piirra() {
-  const f = { kartta: nKartta, matka: nMatka, loki: nLoki, yksi: nYksi, polttoaine: nKulut, huolto: nHuolto, opas: nOpas, lisaa: nLisaa }[nakyma] || nKartta;
+  const f = { kartta: nKartta, matka: nMatka, loki: nLoki, yksi: nYksi, polttoaine: nKulut, huolto: nHuolto, mittarit: nMittarit, opas: nOpas, lisaa: nLisaa }[nakyma] || nKartta;
   $('#sisalto').classList.toggle('taysi', nakyma === 'kartta');
   document.documentElement.style.setProperty('--ylak', $('#yla').offsetHeight + 'px');
   $('#sisalto').innerHTML = f();
   document.querySelectorAll('#valikko button').forEach(b => b.classList.toggle('on', b.dataset.n === (nakyma === 'yksi' ? 'loki' : nakyma)));
   merkit();
+  mitNakyma(nakyma === 'mittarit');
   lk = null; paivitaLive(); paivitaKall(true);
   if (nakyma === 'yksi' && $('#kartta')) DB.get('jaljet', valittu).then(p => { if (!p || !p.length || !$('#kartta')) return; jalki = p; const uusi = !dv; if (uusi) dv = { lat: 0, lon: 0, z: 10, seuraa: false }; kYksi = new Kartta($('#kartta'), dv); kYksi.pts = p; if (uusi) kYksi.sovita(p); kYksi.piirra(); if ($('#kayra')) piirraKayra($('#kayra'), p); });
   if (nakyma === 'lisaa') { paivitaKarttaTila(); paivitaRajTila(); paivitaGpsTila(); paivitaSyvyysTila(); }
@@ -575,8 +576,8 @@ async function lataaLaatat(lista, edistys, tila) {
 class Kartta {
   constructor(cv, v) { this.cv = cv; this.v = v; this.pts = []; this.vene = null; this.onMuutos = null; this.raf = 0; this._kuuntele(); }
   // Piirtoalustan koko omissa yksiköissään. 3D-näkymässä elementti on näytöllä pienempi (kall.s) ja suurennetaan muunnoksessa, joten kokoa ei lueta elementistä.
-  lev() { return this.kall ? this.kall.cw : this.cv.clientWidth; }
-  kor() { return this.kall ? this.kall.ch : this.cv.clientHeight; }
+  lev() { const w = this.cv.clientWidth; return this.kall && w ? this.kall.cw : w; }      // piilotetun kartan koko on 0, jolloin sitä ei piirretä
+  kor() { const h = this.cv.clientHeight; return this.kall && h ? this.kall.ch : h; }
   sovita(pts) {
     const W = this.lev(), H = this.kor(), v = this.v;
     const la = pts.map(p => p[1]), lo = pts.map(p => p[2]), la0 = Math.min(...la), la1 = Math.max(...la), lo0 = Math.min(...lo), lo1 = Math.max(...lo);
@@ -2715,6 +2716,8 @@ Object.assign(A, {
   }
 });
 
+Object.assign(A, MIT_A);      // Mittarit-välilehden napit (js/mittaristo.js)
+
 async function palauta(teksti) {
   let o; try { o = JSON.parse(teksti); } catch (x) { o = null; }
   if (!o || o.lokikirja !== 1 || !o.tila || !Array.isArray(o.matkat)) { ilmoita('Tiedosto ei ole Kippari Pron varmuuskopio.'); return false; }
@@ -2748,6 +2751,7 @@ async function alku() {
     else if (c === 'tuuli' || c === 'tutka' || c === 'ais' || c === 'satamat' || c === 'luiskat' || c === 'saunat') { T.as[c] = el.checked; await talletaT(); piirra(); }
     else if (c === 'rajoitus') { T.as.rajoitus = el.checked; if (!el.checked) { raj.nyt = []; raj.yli = false; } await talletaT(); piirra(); }
     else if (c === 'kallistus') { T.as.kallistus = el.checked && await kallPaalle(); if (!T.as.kallistus) kallPois(); await talletaT(); piirra(); }
+    else if (c === 'iskut') { T.as.iskut = el.checked; if (el.checked && !mit.paalla) await mitPaalle(); await talletaT(); }
     else if (c === 'yksikko') { T.as.yksikko = el.value; await talletaT(); piirra(); }
     else if (c === 'auto') { T.as.auto = tal.as.auto = el.checked; await talletaT(); paivitaLive(); }
     else if (c === 'pysMin') { T.as.pysMin = tal.as.pysMin = +el.value; await talletaT(); }
@@ -2765,6 +2769,7 @@ async function alku() {
   if (T.as.seuranta && !/[?&]testi/.test(location.search)) seurantaPaalle(true);
   // Kallistusmittari käyntiin. iPhonessa anturilupa vaatii kosketuksen, joten siellä odotetaan ensimmäistä napautusta.
   if (T.as.kallistus) kallAutomaatti();
+  if (T.as.iskut) mitAutomaatti();
   piirra(); paivitaSaat();
   if ('serviceWorker' in navigator && !/[?&]testi/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => { });
   window.__valmis = true;
